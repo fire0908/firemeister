@@ -1,0 +1,39 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>투표</title>
+<style>
+:root{--ink:#14213d;--muted:#5d6a85;--bg:#eef1f7;--card:#fff;--line:#d9dfec;--accent:#e4366b;--ok:#1f9d6b}
+*{box-sizing:border-box}body{margin:0;font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #7aa2ff;outline-offset:2px}
+main{max-width:480px;margin:0 auto;padding:28px 18px 60px;min-height:100vh;display:flex;flex-direction:column}
+h1{font-size:1.6rem;margin:8px 0 6px;letter-spacing:-.02em}p.sub{margin:0 0 22px;color:var(--muted)}
+.opt{display:block;width:100%;text-align:left;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:18px;margin-bottom:12px;font-size:1.08rem;font-weight:600;color:var(--ink)}
+.opt[aria-pressed=true]{border-color:var(--accent);background:#fff1f5}
+.go{width:100%;border:0;border-radius:14px;background:var(--accent);color:#fff;font-weight:700;font-size:1.1rem;padding:17px;margin-top:8px}.go:disabled{background:#c5cbd9}
+.msg{margin:auto 0;text-align:center}.mark{width:68px;height:68px;border-radius:50%;background:var(--ok);color:#fff;font-size:2rem;display:grid;place-items:center;margin:0 auto 18px}.mark.idle{background:#b6bfd2}
+.err{color:#c0262d;margin-top:12px;min-height:1.4em}
+</style></head><body><main id="app" aria-live="polite"><p class="sub">연결 중…</p></main>
+<script type="module">
+import {auth,db,signInAnonymously,onAuthStateChanged,doc,getDoc,setDoc,onSnapshot} from './fb.js';
+const app=document.getElementById('app');let uid=null,started=false,tick=0;
+const el=(t,p={},...k)=>{const e=document.createElement(t);for(const a in p){if(a==='class')e.className=p[a];else if(a.startsWith('on'))e.addEventListener(a.slice(2),p[a]);else e.setAttribute(a,p[a])}e.append(...k);return e};
+const msg=(m,idle,t,s)=>app.replaceChildren(el('div',{class:'msg'},el('div',{class:'mark'+(idle?' idle':'')},m),el('h1',{},t),el('p',{class:'sub'},s)));
+async function render(snap){
+  const my=++tick;const d=snap.exists()?snap.data():null;
+  if(!d||d.status!=='open'){msg('–',true,'지금은 투표 기간이 아닙니다','투표가 시작되면 이 화면이 자동으로 바뀝니다.');return}
+  let voted=false;try{voted=(await getDoc(doc(db,'votes',d.pollId+'_'+uid))).exists()}catch(e){}
+  if(my!==tick)return;
+  if(voted){msg('✓',false,'투표했습니다','참여해 주셔서 감사합니다. 이 화면은 닫아도 됩니다.');return}
+  let sel=null;const err=el('div',{class:'err',role:'alert'});const go=el('button',{class:'go',disabled:''},'이 항목에 투표');
+  const btns=d.options.map((n,i)=>{const b=el('button',{class:'opt','aria-pressed':'false',type:'button'},n);
+    b.addEventListener('click',()=>{sel=i;btns.forEach((x,j)=>x.setAttribute('aria-pressed',j===i));go.disabled=false});return b});
+  go.addEventListener('click',async()=>{if(sel===null)return;go.disabled=true;
+    try{await setDoc(doc(db,'votes',d.pollId+'_'+uid),{poll:d.pollId,option:sel});render(snap)}
+    catch(e){if(e.code==='permission-denied')render(snap);else{err.textContent='투표하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';go.disabled=false}}});
+  app.replaceChildren(el('h1',{},d.title),el('p',{class:'sub'},'하나를 고르고 투표 버튼을 누르세요. 한 기기에서 한 번만 투표할 수 있습니다.'),...btns,go,err);
+}
+onAuthStateChanged(auth,u=>{
+  if(!u){signInAnonymously(auth).catch(()=>msg('!',true,'연결할 수 없습니다','잠시 후 새로고침해 주세요.'));return}
+  uid=u.uid;if(started)return;started=true;
+  onSnapshot(doc(db,'meta','current'),render,()=>msg('!',true,'연결할 수 없습니다','인터넷 연결을 확인하고 새로고침해 주세요.'));
+});
+</script></body></html>

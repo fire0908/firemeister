@@ -29,7 +29,7 @@ const $=id=>document.getElementById(id);const fmt=t=>t?new Date(t).toLocaleStrin
 const voterUrl=()=>location.href.replace(/admin\.html.*$/,'').replace(/[?#].*$/,'');
 
 function loginView(){root.innerHTML=`<main><div class="card login"><h2>관리자 로그인</h2><label for="em">이메일</label><input id="em" type="email" autocomplete="username"><label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="current-password"><div class="err" id="le" role="alert"></div><button class="btn" id="lb" style="width:100%;margin-top:8px">로그인</button></div></main>`;
- const go=async()=>{try{await signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(e){$('le').textContent='이메일 또는 비밀번호가 맞지 않습니다.'}};
+ const go=async()=>{try{await signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(e){const c=e.code||String(e);$('le').textContent=(c==='auth/invalid-credential'||c==='auth/wrong-password'||c==='auth/user-not-found')?'이메일 또는 비밀번호가 맞지 않습니다.':'로그인 오류: '+c}};
  $('lb').onclick=go;$('pw').onkeydown=e=>{if(e.key==='Enter')go()}}
 
 async function loadHist(){const s=await getDocs(query(collection(db,'polls'),orderBy('createdAt','desc')));hist=s.docs.map(d=>({id:d.id,...d.data()}));if(!viewId||!hist.find(h=>h.id===viewId))viewId=hist[0]?.id||null;watch()}

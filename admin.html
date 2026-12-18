@@ -39,7 +39,15 @@ function ranking(p){const t=counts.reduce((a,b)=>a+b,0);const rows=p.options.map
 
 async function newPoll(title,options){const id=String(Date.now());const b=writeBatch(db);
  b.set(doc(db,'polls',id),{title,options,status:'open',createdAt:Date.now()});b.set(doc(db,'meta','current'),{pollId:id,title,options,status:'open'});await b.commit();viewId=id;await loadHist()}
-async function closePoll(p){const b=writeBatch(db);b.update(doc(db,'polls',p.id),{status:'closed',closedAt:Date.now()});b.set(doc(db,'meta','current'),{pollId:p.id,title:p.title,options:p.options,status:'closed'});await b.commit();await loadHist()}
+async function closePoll(p){
+ // 종료 시점의 득표를 서버에서 다시 읽어 순위를 확정 → 참가자에게는 이름·등수만 공개(득표수·퍼센트는 비공개)
+ const s=await getDocs(query(collection(db,'votes'),where('poll','==',p.id)));
+ const c=p.options.map(()=>0);s.forEach(d=>{const o=d.data().option;if(c[o]!==undefined)c[o]++});
+ const results=p.options.map((n,i)=>({name:n,rank:c.filter(x=>x>c[i]).length+1}));
+ results.sort((x,y)=>x.rank-y.rank||x.name.localeCompare(y.name));
+ const b=writeBatch(db);b.update(doc(db,'polls',p.id),{status:'closed',closedAt:Date.now()});
+ b.set(doc(db,'meta','current'),{pollId:p.id,title:p.title,options:p.options,status:'closed',results});
+ await b.commit();await loadHist()}
 
 function draw(){
  const p=hist.find(h=>h.id===viewId);const hasOpen=hist[0]?.status==='open';const {rows,total}=p?ranking(p):{rows:[],total:0};const max=Math.max(1,...rows.map(r=>r.votes));
@@ -47,7 +55,7 @@ function draw(){
  if(!hasOpen)left+=`<div class="card"><h2>새 투표 만들기</h2><label for="t">투표 제목</label><input id="t" placeholder="예) 축제 베스트 부스 투표"><label for="o">투표 항목 (한 줄에 하나씩)</label><textarea id="o" placeholder="1반 떡볶이&#10;2반 방탈출&#10;3반 포토존"></textarea><div class="err" id="ce" role="alert"></div><button class="btn" id="cb" style="margin-top:10px">투표 시작</button></div>`;
  if(p&&p.status==='open')left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)}</h2><span class="badge open">진행 중</span></div><div style="margin:14px 0"><div class="hint">참가자 수</div><div class="total">${total}명</div></div><p class="hint">이 화면은 관리자에게만 보입니다.</p>${rows.slice().sort((a,b)=>b.votes-a.votes).map(r=>`<div class="r"><div class="top"><span>${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></div><div class="bar"><i style="width:${r.votes*100/max}%"></i></div></div>`).join('')}<button class="btn danger" id="xb" style="margin-top:16px">취합 종료</button></div>`;
  if(p&&p.status==='closed'){const top=rows.filter(r=>r.rank<=3),rest=rows.filter(r=>r.rank>3);
-  left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)} — 결과</h2><span class="badge closed">종료됨</span></div><p class="hint">총 ${total}명 참여 · 종료 ${fmt(p.closedAt)}</p><div class="podium">${top.map(r=>`<div class="medal g${r.rank}"><div class="rk">${r.rank}위</div><div class="nm">${esc(r.name)}</div><div>${r.votes}표 · ${r.pct}%${rows.filter(x=>x.rank===r.rank).length>1?' (공동)':''}</div></div>`).join('')}</div>${rest.length?`<ul class="rest">${rest.map(r=>`<li><span class="n">${r.rank}위</span><span class="t">${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></li>`).join('')}</ul>`:''}${hasOpen?'':`<button class="btn" id="rb" style="margin-top:16px">같은 항목으로 다시 열기</button>`}</div>`}
+  left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)} — 결과</h2><span class="badge closed">종료됨</span></div><p class="hint">총 ${total}명 참여 · 종료 ${fmt(p.closedAt)}</p><p class="hint">참가자 화면에는 순위(이름·등수)만 공개되고, 득표수와 퍼센트는 공개되지 않습니다.</p><div class="podium">${top.map(r=>`<div class="medal g${r.rank}"><div class="rk">${r.rank}위</div><div class="nm">${esc(r.name)}</div><div>${r.votes}표 · ${r.pct}%${rows.filter(x=>x.rank===r.rank).length>1?' (공동)':''}</div></div>`).join('')}</div>${rest.length?`<ul class="rest">${rest.map(r=>`<li><span class="n">${r.rank}위</span><span class="t">${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></li>`).join('')}</ul>`:''}${hasOpen?'':`<button class="btn" id="rb" style="margin-top:16px">같은 항목으로 다시 열기</button>`}</div>`}
  if(hist.length)left+=`<div class="card"><h2>지난 투표</h2><table><tr><th>제목</th><th>시작</th><th></th></tr>${hist.map(h=>`<tr><td>${esc(h.title)}${h.status==='open'?' (진행 중)':''}</td><td>${fmt(h.createdAt)}</td><td>${h.id===viewId?'<span class="hint">보는 중</span>':`<button class="btn ghost sm" data-v="${h.id}">보기</button>`}</td></tr>`).join('')}</table></div>`;
  const q=qrcode(0,'M');q.addData(voterUrl());q.make();
  root.innerHTML=`<header><b>투표 관리</b><button id="out">로그아웃</button></header><main><div class="grid"><div>${left}</div><div class="card qr"><h2>참가자 접속 QR</h2>${q.createSvgTag(6)}<code>${esc(voterUrl())}</code><button class="btn ghost sm" id="big" style="margin-top:10px">QR 크게 보기</button></div></div></main>`;
@@ -56,7 +64,7 @@ function draw(){
  root.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{viewId=b.dataset.v;watch()});
  if($('cb'))$('cb').onclick=async()=>{const t=$('t').value.trim();const o=[...new Set($('o').value.split('\n').map(s=>s.trim()).filter(Boolean))];
   if(!t||o.length<2){$('ce').textContent='제목과 2개 이상의 항목이 필요합니다.';return}await newPoll(t,o)};
- if($('xb'))$('xb').onclick=async()=>{if(confirm('취합을 종료하고 순위를 확정할까요? 종료하면 더 이상 투표할 수 없습니다.'))await closePoll(p)};
+ if($('xb'))$('xb').onclick=async()=>{if(confirm('취합을 종료하고 순위를 확정할까요?\n종료하면 더 이상 투표할 수 없고, 참가자 폰에 순위(이름·등수만)가 공개됩니다.'))await closePoll(p)};
  if($('rb'))$('rb').onclick=async()=>{if(confirm('같은 항목으로 새 투표를 다시 열까요? 모든 참가자가 다시 투표할 수 있게 됩니다.'))await newPoll(p.title,p.options)};
 }
 onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}if(u&&!u.isAnonymous)loadHist().catch(()=>{root.innerHTML='<main><div class="card">권한 오류: 규칙(firestore.rules)의 관리자 이메일을 확인하세요.</div></main>'});else loginView()});

@@ -1,9 +1,8 @@
-// Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에서 복사한 값으로 아래를 바꾸세요.
 export const firebaseConfig = {
-  apiKey: "여기에_붙여넣기",
-  authDomain: "여기에_붙여넣기",
-  projectId: "여기에_붙여넣기",
-  storageBucket: "여기에_붙여넣기",
-  messagingSenderId: "여기에_붙여넣기",
-  appId: "여기에_붙여넣기"
+  apiKey: "AIzaSyBhTybHRrF2n12-1uGp537ueFku98USv0I",
+  authDomain: "firemeister-682bb.firebaseapp.com",
+  projectId: "firemeister-682bb",
+  storageBucket: "firemeister-682bb.firebasestorage.app",
+  messagingSenderId: "390184595984",
+  appId: "1:390184595984:web:7f4149bb6803346747d095"
 };

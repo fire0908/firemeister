@@ -9,7 +9,7 @@ header button{background:transparent;border:1px solid #fff6;color:#fff;border-ra
 main{max-width:980px;margin:0 auto;padding:22px 18px 70px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
 h2{margin:0 0 12px;font-size:1.2rem}label{display:block;font-weight:600;margin:12px 0 6px}
 input,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px}textarea{min-height:130px}
-.btn{border:0;border-radius:10px;padding:11px 18px;font-weight:700;background:var(--accent);color:#fff}.btn.ghost{background:#e6eaf4;color:var(--ink)}.btn.danger{background:#b4232c}.btn.sm{padding:7px 12px;font-size:.9rem}
+.btn{border:0;border-radius:10px;padding:11px 18px;font-weight:700;background:var(--accent);color:#fff}.btn.ghost{background:#e6eaf4;color:var(--ink)}.btn.danger{background:#b4232c}.btn.sm{padding:7px 12px;font-size:.9rem}.btn:disabled{opacity:.5}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}.hint{color:var(--muted);font-size:.92rem}.err{color:#c0262d;min-height:1.4em;margin-top:8px}
 .grid{display:grid;grid-template-columns:1fr 250px;gap:18px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
 .qr{text-align:center}.qr svg{width:100%;max-width:220px;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff}.qr code{display:block;word-break:break-all;font-size:.8rem;color:var(--muted);margin-top:6px}
@@ -20,10 +20,11 @@ input,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--
 .rk{font-size:3.4rem;font-weight:900;line-height:1}.g1 .rk{font-size:4.6rem}.nm{font-size:1.35rem;font-weight:800;margin-top:10px}.g1 .nm{font-size:1.7rem}
 .rest{list-style:none;margin:0;padding:0}.rest li{display:flex;gap:14px;padding:12px 4px;border-bottom:1px solid var(--line)}.rest .n{width:44px;font-weight:800;color:var(--muted)}.rest .t{flex:1;font-weight:600}
 table{width:100%;border-collapse:collapse}td,th{padding:9px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:.95rem}.login{max-width:360px;margin:12vh auto}
+.pub{background:#f4f6fb;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:.88rem;color:var(--muted)}
 </style></head><body><div id="root"></div>
 <script type="module">
-import {auth,db,signInWithEmailAndPassword,signOut,onAuthStateChanged,doc,setDoc,onSnapshot,collection,query,where,getDocs,writeBatch,orderBy} from './fb.js';
-const root=document.getElementById('root');let hist=[],viewId=null,counts=[],unsub=null;
+import {auth,db,signInWithEmailAndPassword,signOut,onAuthStateChanged,doc,getDoc,setDoc,onSnapshot,collection,query,where,getDocs,writeBatch,orderBy} from './fb.js';
+const root=document.getElementById('root');let hist=[],viewId=null,counts=[],unsub=null,pubInfo='';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);const fmt=t=>t?new Date(t).toLocaleString('ko-KR'):'';
 const voterUrl=()=>location.href.replace(/admin\.html.*$/,'').replace(/[?#].*$/,'');
@@ -38,34 +39,45 @@ function watch(){if(unsub)unsub();counts=[];const p=hist.find(h=>h.id===viewId);
 function ranking(p){const t=counts.reduce((a,b)=>a+b,0);const rows=p.options.map((n,i)=>({name:n,votes:counts[i]||0,rank:counts.filter(c=>c>(counts[i]||0)).length+1,pct:t?Math.round((counts[i]||0)*1000/t)/10:0}));rows.sort((a,b)=>a.rank-b.rank||a.name.localeCompare(b.name));return{rows,total:t}}
 
 async function newPoll(title,options){const id=String(Date.now());const b=writeBatch(db);
- b.set(doc(db,'polls',id),{title,options,status:'open',createdAt:Date.now()});b.set(doc(db,'meta','current'),{pollId:id,title,options,status:'open'});await b.commit();viewId=id;await loadHist()}
+ b.set(doc(db,'polls',id),{title,options,status:'open',createdAt:Date.now()});b.set(doc(db,'meta','current'),{pollId:id,title,options,status:'open'});await b.commit();viewId=id;pubInfo='';await loadHist()}
+
 async function closePoll(p){
- // 종료 시점의 득표를 서버에서 다시 읽어 순위를 확정 → 참가자에게는 이름·등수만 공개(득표수·퍼센트는 비공개)
+ // 종료 시점의 득표를 서버에서 다시 읽어 순위를 확정 → 참가자에게는 이름·등수만 공개
  const s=await getDocs(query(collection(db,'votes'),where('poll','==',p.id)));
  const c=p.options.map(()=>0);s.forEach(d=>{const o=d.data().option;if(c[o]!==undefined)c[o]++});
  const results=p.options.map((n,i)=>({name:n,rank:c.filter(x=>x>c[i]).length+1}));
  results.sort((x,y)=>x.rank-y.rank||x.name.localeCompare(y.name));
  const b=writeBatch(db);b.update(doc(db,'polls',p.id),{status:'closed',closedAt:Date.now()});
  b.set(doc(db,'meta','current'),{pollId:p.id,title:p.title,options:p.options,status:'closed',results});
- await b.commit();await loadHist()}
+ await b.commit();
+ // 저장 확인: 학생 화면이 읽는 meta/current를 다시 읽어 검증
+ const chk=await getDoc(doc(db,'meta','current'));const cd=chk.exists()?chk.data():null;
+ pubInfo=cd?`학생 화면 문서(meta/current) 확인: status=${cd.status}, results=${Array.isArray(cd.results)?cd.results.length+'개':'없음'}`:'meta/current 문서를 찾을 수 없습니다.';
+ await loadHist()}
 
 function draw(){
  const p=hist.find(h=>h.id===viewId);const hasOpen=hist[0]?.status==='open';const {rows,total}=p?ranking(p):{rows:[],total:0};const max=Math.max(1,...rows.map(r=>r.votes));
  let left='';
  if(!hasOpen)left+=`<div class="card"><h2>새 투표 만들기</h2><label for="t">투표 제목</label><input id="t" placeholder="예) 축제 베스트 부스 투표"><label for="o">투표 항목 (한 줄에 하나씩)</label><textarea id="o" placeholder="1반 떡볶이&#10;2반 방탈출&#10;3반 포토존"></textarea><div class="err" id="ce" role="alert"></div><button class="btn" id="cb" style="margin-top:10px">투표 시작</button></div>`;
- if(p&&p.status==='open')left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)}</h2><span class="badge open">진행 중</span></div><div style="margin:14px 0"><div class="hint">참가자 수</div><div class="total">${total}명</div></div><p class="hint">이 화면은 관리자에게만 보입니다.</p>${rows.slice().sort((a,b)=>b.votes-a.votes).map(r=>`<div class="r"><div class="top"><span>${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></div><div class="bar"><i style="width:${r.votes*100/max}%"></i></div></div>`).join('')}<button class="btn danger" id="xb" style="margin-top:16px">취합 종료</button></div>`;
+ if(p&&p.status==='open')left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)}</h2><span class="badge open">진행 중</span></div><div style="margin:14px 0"><div class="hint">참가자 수</div><div class="total">${total}명</div></div><p class="hint">이 화면은 관리자에게만 보입니다.</p>${rows.slice().sort((a,b)=>b.votes-a.votes).map(r=>`<div class="r"><div class="top"><span>${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></div><div class="bar"><i style="width:${r.votes*100/max}%"></i></div></div>`).join('')}<div class="err" id="xe" role="alert"></div><button class="btn danger" id="xb" style="margin-top:16px">취합 종료</button></div>`;
  if(p&&p.status==='closed'){const top=rows.filter(r=>r.rank<=3),rest=rows.filter(r=>r.rank>3);
-  left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)} — 결과</h2><span class="badge closed">종료됨</span></div><p class="hint">총 ${total}명 참여 · 종료 ${fmt(p.closedAt)}</p><p class="hint">참가자 화면에는 순위(이름·등수)만 공개되고, 득표수와 퍼센트는 공개되지 않습니다.</p><div class="podium">${top.map(r=>`<div class="medal g${r.rank}"><div class="rk">${r.rank}위</div><div class="nm">${esc(r.name)}</div><div>${r.votes}표 · ${r.pct}%${rows.filter(x=>x.rank===r.rank).length>1?' (공동)':''}</div></div>`).join('')}</div>${rest.length?`<ul class="rest">${rest.map(r=>`<li><span class="n">${r.rank}위</span><span class="t">${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></li>`).join('')}</ul>`:''}${hasOpen?'':`<button class="btn" id="rb" style="margin-top:16px">같은 항목으로 다시 열기</button>`}</div>`}
+  left+=`<div class="card"><div class="row"><h2 style="margin:0">${esc(p.title)} — 결과</h2><span class="badge closed">종료됨</span></div><p class="hint">총 ${total}명 참여 · 종료 ${fmt(p.closedAt)}</p><p class="hint">참가자 화면에는 순위(이름·등수)만 공개되고, 득표수와 퍼센트는 공개되지 않습니다.</p>${pubInfo?`<div class="pub">${esc(pubInfo)}</div>`:''}<div class="podium">${top.map(r=>`<div class="medal g${r.rank}"><div class="rk">${r.rank}위</div><div class="nm">${esc(r.name)}</div><div>${r.votes}표 · ${r.pct}%${rows.filter(x=>x.rank===r.rank).length>1?' (공동)':''}</div></div>`).join('')}</div>${rest.length?`<ul class="rest">${rest.map(r=>`<li><span class="n">${r.rank}위</span><span class="t">${esc(r.name)}</span><span>${r.votes}표 · ${r.pct}%</span></li>`).join('')}</ul>`:''}${hasOpen?'':`<button class="btn" id="rb" style="margin-top:16px">같은 항목으로 다시 열기</button>`}</div>`}
  if(hist.length)left+=`<div class="card"><h2>지난 투표</h2><table><tr><th>제목</th><th>시작</th><th></th></tr>${hist.map(h=>`<tr><td>${esc(h.title)}${h.status==='open'?' (진행 중)':''}</td><td>${fmt(h.createdAt)}</td><td>${h.id===viewId?'<span class="hint">보는 중</span>':`<button class="btn ghost sm" data-v="${h.id}">보기</button>`}</td></tr>`).join('')}</table></div>`;
  const q=qrcode(0,'M');q.addData(voterUrl());q.make();
  root.innerHTML=`<header><b>투표 관리</b><button id="out">로그아웃</button></header><main><div class="grid"><div>${left}</div><div class="card qr"><h2>참가자 접속 QR</h2>${q.createSvgTag(6)}<code>${esc(voterUrl())}</code><button class="btn ghost sm" id="big" style="margin-top:10px">QR 크게 보기</button></div></div></main>`;
  $('out').onclick=()=>signOut(auth);
  $('big').onclick=()=>{const w=window.open('','_blank');w.document.write(`<body style="margin:0;display:grid;place-items:center;height:100vh;background:#fff">${q.createSvgTag(14)}</body>`)};
- root.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{viewId=b.dataset.v;watch()});
+ root.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{viewId=b.dataset.v;pubInfo='';watch()});
  if($('cb'))$('cb').onclick=async()=>{const t=$('t').value.trim();const o=[...new Set($('o').value.split('\n').map(s=>s.trim()).filter(Boolean))];
-  if(!t||o.length<2){$('ce').textContent='제목과 2개 이상의 항목이 필요합니다.';return}await newPoll(t,o)};
- if($('xb'))$('xb').onclick=async()=>{if(confirm('취합을 종료하고 순위를 확정할까요?\n종료하면 더 이상 투표할 수 없고, 참가자 폰에 순위(이름·등수만)가 공개됩니다.'))await closePoll(p)};
- if($('rb'))$('rb').onclick=async()=>{if(confirm('같은 항목으로 새 투표를 다시 열까요? 모든 참가자가 다시 투표할 수 있게 됩니다.'))await newPoll(p.title,p.options)};
+  if(!t||o.length<2){$('ce').textContent='제목과 2개 이상의 항목이 필요합니다.';return}
+  try{await newPoll(t,o)}catch(e){$('ce').textContent='투표를 시작하지 못했습니다: '+(e.code||e.message||e)}};
+ if($('xb'))$('xb').onclick=async()=>{
+  if(!confirm('취합을 종료하고 순위를 확정할까요?\n종료하면 더 이상 투표할 수 없고, 참가자 폰에 순위(이름·등수만)가 공개됩니다.'))return;
+  $('xb').disabled=true;$('xe').textContent='';
+  try{await closePoll(p)}
+  catch(e){console.error(e);$('xb').disabled=false;$('xe').textContent='종료에 실패했습니다: '+(e.code||e.message||e)+(e.code==='permission-denied'?' (Firestore 규칙이 meta/current 또는 polls 쓰기를 막고 있습니다)':'')}};
+ if($('rb'))$('rb').onclick=async()=>{if(!confirm('같은 항목으로 새 투표를 다시 열까요? 모든 참가자가 다시 투표할 수 있게 됩니다.'))return;
+  try{await newPoll(p.title,p.options)}catch(e){alert('다시 열지 못했습니다: '+(e.code||e.message||e))}};
 }
 onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}if(u&&!u.isAnonymous)loadHist().catch(()=>{root.innerHTML='<main><div class="card">권한 오류: 규칙(firestore.rules)의 관리자 이메일을 확인하세요.</div></main>'});else loginView()});
 </script></body></html>

@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>투표</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#e4366b">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--ink:#14213d;--muted:#5d6a85;--bg:#eef1f7;--card:#fff;--line:#d9dfec;--accent:#e4366b;--ok:#1f9d6b}
@@ -47,12 +48,22 @@ function addNotifyButton(){
   if(!('Notification' in window)){note.textContent='이 브라우저는 알림을 지원하지 않습니다. 투표가 끝나면 이 화면에 순위가 자동으로 나타납니다. (아이폰은 공유 → 홈 화면에 추가 후 앱으로 열어주세요)';box.append(note);return}
   const btn=el('button',{class:'notify',type:'button'},'결과 나오면 알림 받기');
   const paint=()=>{
-    if(notifyOn()){btn.textContent='알림 켜짐';btn.disabled=true;note.textContent='이 화면(탭)을 닫지 않고 두면 결과가 나올 때 알림이 옵니다. 닫았다면 같은 QR로 다시 들어와 순위를 볼 수 있습니다.'}
+    if(notifyOn()){btn.textContent='알림 켜짐';btn.disabled=true;
+      if(lsGet('pushOK')==='1')note.textContent='결과가 나오면 폰이 잠겨 있거나 화면을 닫아도 알림이 옵니다. 알림을 누르면 순위를 볼 수 있습니다.';
+      else if(!note.textContent.startsWith('서버 알림 등록 실패'))note.textContent='이 화면(탭)을 닫지 않고 두면 결과가 나올 때 알림이 옵니다.'}
     else if(Notification.permission==='denied'){btn.style.display='none';note.textContent='알림이 차단되어 있습니다. 투표가 끝나면 이 화면에 순위가 자동으로 나타나고, 같은 QR로 다시 들어와도 볼 수 있습니다.'}
     else note.textContent='투표가 끝나면 이 화면에 순위가 자동으로 나타납니다.'};
   btn.addEventListener('click',async()=>{
-    try{const p=await Notification.requestPermission();if(p==='granted'){lsSet('notifyOK','1');await regSW()}}catch(e){}
-    paint()});
+    btn.disabled=true;
+    try{
+      const p=await Notification.requestPermission();
+      if(p==='granted'){
+        lsSet('notifyOK','1');await regSW();
+        try{const m=await import('./push.js');await m.registerPush()}
+        catch(e){console.warn('푸시 등록 실패',e);lsSet('pushOK','0');note.textContent='서버 알림 등록 실패: '+(e.message||e)+' (화면을 열어둔 상태에서는 알림이 옵니다)'}
+      }
+    }catch(e){}
+    btn.disabled=false;paint()});
   box.append(btn,note);paint();
 }
 
@@ -111,6 +122,7 @@ async function render(snap){
 onAuthStateChanged(auth,u=>{
   if(!u){signInAnonymously(auth).catch(e=>msg('!',true,'연결할 수 없습니다','오류 코드: '+(e.code||e)));return}
   uid=u.uid;if(started)return;started=true;
+  if(notifyOn())import('./push.js').then(m=>m.registerPush()).catch(e=>console.warn('푸시 갱신 실패',e));
   onSnapshot(doc(db,'meta','current'),render,()=>msg('!',true,'연결할 수 없습니다','인터넷 연결을 확인하고 새로고침해 주세요.'));
 });
 </script></body></html>

@@ -1,0 +1,10 @@
+{
+  "name": "투표",
+  "short_name": "투표",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1f7",
+  "theme_color": "#e4366b",
+  "icons": []
+}
